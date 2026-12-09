@@ -1,0 +1,42 @@
+name: Restrict External Pull Requests
+
+# Issues only: a pull request from anyone but the owner is closed with a pointer to Issues.
+# pull_request_target runs this file from the default branch and never checks out the PR's code.
+on:
+  pull_request_target:
+    types: [opened, reopened]
+
+permissions: {}
+
+jobs:
+  close-external-pr:
+    name: Enforce Owner-Only PR Policy
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      pull-requests: write
+    if: github.event.pull_request.user.login != 'testyfishy'
+    steps:
+      - name: Close and comment on external pull request
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const pr = context.payload.pull_request;
+            if (!pr || !pr.user || !pr.user.login) {
+              core.setFailed('Missing pull_request payload metadata.');
+              return;
+            }
+            if (String(pr.user.login).toLowerCase() === 'testyfishy') {
+              core.info('Pull request opened by the repository owner; leaving open.');
+              return;
+            }
+            const { owner, repo } = context.repo;
+            await github.rest.pulls.update({ owner, repo, pull_number: pr.number, state: 'closed' });
+            const body = [
+              'Thanks for your interest in rmKavita. This project takes requests through Issues only, so pull requests from other accounts are closed automatically.',
+              '',
+              `- **Bugs, results from a real panel, ideas or fixes:** please describe them in an [Issue](https://github.com/${owner}/${repo}/issues/new/choose).`,
+              `- **Licence:** source-available under the [PolyForm Noncommercial License](https://github.com/${owner}/${repo}/blob/main/LICENSE).`,
+              `- **Security problems:** report them [privately](https://github.com/${owner}/${repo}/security/advisories/new) instead of in a public issue.`,
+            ].join('\n');
+            await github.rest.issues.createComment({ owner, repo, issue_number: pr.number, body });
